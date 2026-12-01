@@ -25,7 +25,8 @@ function prep(key,label){
   f.key=key; f.uilabel=label; f.daily=arr(f.daily); f.totals=f.totals||{tiers:{}};
   f._grain = arr(f.grain).map(function(g){
     return { date:g.d||'', campaign:NAMES[g.c]||'(sem rastreio)', adset:NAMES[g.s]||'(sem rastreio)', ad:NAMES[g.a]||'(sem rastreio)',
-      spend:+g.sp||0, spendRaw:+g.spr||0, impr:+g.im||0, clicks:+g.ck||0, lpv:+g.lp||0, leads:+g.ld||0, qual:+g.ql||0 }; });
+      spend:+g.sp||0, spendRaw:+g.spr||0, impr:+g.im||0, clicks:+g.ck||0, lpv:+g.lp||0, leads:+g.ld||0, qual:+g.ql||0,
+      vd:+g.vd||0, fv:+g.fv||0, vc:+g.vc||0, fc:+g.fc||0 }; });   // vendas cruzadas por e-mail/telefone (aba Vendas): vd/fv ingressos · vc/fc Club
   return f;
 }
 var FN = {
@@ -158,7 +159,8 @@ function funnelShell(cfg,fn){
   +'<div class="card"><div class="card-h">Perfil dos leads <span class="hint">base completa do funil · distribuição das respostas</span></div><div id="fdist"></div></div>'
   +'<div class="card"><div class="card-h">💡 Insights — acelerar &amp; pausar <span class="hint">campanhas que puxam ou encarecem o CPL no período</span></div><div class="ins-grid" id="finsights"></div></div>'
   +'<div class="card"><div class="card-h">Visão diária <span class="hint">CPL colorido vs. mediana do período</span></div><div class="table-scroll"><table class="tbl" id="fdaily"></table></div></div>'
-  +'<div class="card"><div class="card-h">Otimização — Campanha › Conjunto › Anúncio <span class="hint">clique numa <b>campanha</b> p/ abrir os conjuntos e num <b>conjunto</b> p/ ver os anúncios · CPL e ação por criativo</span></div>'
+  +'<div class="card sx-card"><div class="card-h">🎯 Quem está vendendo <span class="hint">e-mail/telefone dos compradores (aba Vendas) cruzado com os leads · venda vai p/ a campanha/conjunto/anúncio do último cadastro antes da compra · ROAS = faturamento ÷ gasto do período</span></div><div id="fxsales"></div></div>'
+  +'<div class="card"><div class="card-h">Otimização — Campanha › Conjunto › Anúncio <span class="hint">clique numa <b>campanha</b> p/ abrir os conjuntos e num <b>conjunto</b> p/ ver os anúncios · CPL, ação, <b>vendas e ROAS</b> por criativo · clique no cabeçalho p/ ordenar</span></div>'
   +'  <div class="tree-legend" id="ftreeLegend"></div><div class="table-scroll"><table class="tbl tree" id="ftree"></table></div></div>';
 }
 
@@ -309,8 +311,9 @@ function renderDaily(cfg,fn,rng){
 
 /* ---- optimization tree ---- */
 var expanded={}, treeSort={}, treeInit={};
-function newNode(name){ return {name:name,spend:0,leads:0,qual:0,impr:0,clicks:0,lpv:0,kids:{}}; }
-function accum(n,r){ n.spend+=r.spend||0;n.leads+=r.leads||0;n.qual+=r.qual||0;n.impr+=r.impr||0;n.clicks+=r.clicks||0;n.lpv+=r.lpv||0; }
+function newNode(name){ return {name:name,spend:0,leads:0,qual:0,impr:0,clicks:0,lpv:0,vd:0,fv:0,vc:0,fc:0,kids:{}}; }
+function accum(n,r){ n.spend+=r.spend||0;n.leads+=r.leads||0;n.qual+=r.qual||0;n.impr+=r.impr||0;n.clicks+=r.clicks||0;n.lpv+=r.lpv||0;
+  n.vd+=r.vd||0;n.fv+=r.fv||0;n.vc+=r.vc||0;n.fc+=r.fc||0; }
 function buildTree(rows){ var c={}; rows.forEach(function(r){
   var cn=c[r.campaign]||(c[r.campaign]=newNode(r.campaign)); accum(cn,r);
   var sn=cn.kids[r.adset]||(cn.kids[r.adset]=newNode(r.adset)); accum(sn,r);
@@ -327,7 +330,7 @@ function actTag(n,medCpl){
 }
 function countAccel(n,medCpl){ var c=0; Object.keys(n.kids).forEach(function(k){ var kid=n.kids[k]; if(actTag(kid,medCpl).t==='Acelerar')c++; c+=countAccel(kid,medCpl); }); return c; }
 var ACT_RANK={'Acelerar':0,'Manter':1,'Revisar':2,'Atenção':3,'s/ gasto':4,'Dado insuf.':5,'—':6};
-var TREE_COLS=[{k:'name',l:'Campanha › Conjunto › Anúncio'},{k:'spend',l:'Invest.'},{k:'cpm',l:'CPM'},{k:'ctr',l:'CTR'},{k:'cpc',l:'CPC'},{k:'lpv',l:'LPV'},{k:'leads',l:'Leads'},{k:'cpl',l:'CPL'},{k:'qual',l:'Qualif.'},{k:'act',l:'Ação'}];
+var TREE_COLS=[{k:'name',l:'Campanha › Conjunto › Anúncio'},{k:'spend',l:'Invest.'},{k:'cpm',l:'CPM'},{k:'ctr',l:'CTR'},{k:'cpc',l:'CPC'},{k:'lpv',l:'LPV'},{k:'leads',l:'Leads'},{k:'cpl',l:'CPL'},{k:'qual',l:'Qualif.'},{k:'act',l:'Ação'},{k:'vd',l:'Vendas',s:1},{k:'roas',l:'ROAS',s:1},{k:'vc',l:'Club',s:1},{k:'roasc',l:'ROAS c/ Club',s:1}];
 function sortValOf(key,n){
   if(key==='spend') return -(n.spend||0);
   if(key==='leads') return -(n.leads||0);
@@ -338,6 +341,10 @@ function sortValOf(key,n){
   if(key==='ctr')   return n.impr>0?-dv(n.clicks,n.impr):Infinity;                 // maior melhor
   if(key==='cpc')   return n.clicks>0&&n.spend>0?dv(n.spend,n.clicks):Infinity;    // menor melhor
   if(key==='act'){ var r=ACT_RANK[actTag(n,_medCpl).t]; return r==null?9:r; }
+  if(key==='vd')    return n.vd>0?-(n.vd*1e7+n.fv):Infinity;                      // mais vendas primeiro (desempate: faturamento)
+  if(key==='vc')    return n.vc>0||n.fc>0?-(n.vc*1e8+n.fc):Infinity;
+  if(key==='roas')  return n.fv>0&&n.spend>0?-dv(n.fv,n.spend):Infinity;           // maior ROAS primeiro
+  if(key==='roasc') return (n.fv+n.fc)>0&&n.spend>0?-dv(n.fv+n.fc,n.spend):Infinity;
   return 0;
 }
 var _medCpl=0, _curFn='';
@@ -352,7 +359,15 @@ function metricsCells(n,medCpl){ var cpl=(n.leads>0&&n.spend>0)?dv(n.spend,n.lea
     +'<td class="num">'+intf(n.leads)+'</td>'
     +'<td class="num">'+(cpl!=null?'<span class="cpl-pill '+cplClass(cpl,medCpl)+'">'+money(cpl)+'</span>':'—')+'</td>'
     +'<td class="num">'+intf(n.qual)+(cq!=null?' <span style="color:var(--muted2);font-size:10px">'+money0(cq)+'</span>':'')+'</td>'
-    +'<td class="num"><span class="act '+tag.c+'">'+tag.t+'</span></td>'; }
+    +'<td class="num"><span class="act '+tag.c+'">'+tag.t+'</span></td>'
+    +salesCells(n); }
+function roasCell(f,sp){ if(!(f>0)) return '<td class="num sx">—</td>'; if(!(sp>0)) return '<td class="num sx"><span class="roas-pill roas-g" title="venda sem gasto no período">s/ gasto</span></td>';
+  var r=dv(f,sp); return '<td class="num sx"><span class="roas-pill '+roasCls(r)+'">'+roasf(r)+'</span></td>'; }
+function salesCells(n){
+  return '<td class="num sx">'+(n.vd>0?'<b>'+intf(n.vd)+'</b> <span class="sx-f">'+money0(n.fv)+'</span>':'—')+'</td>'
+    +roasCell(n.fv,n.spend)
+    +'<td class="num sx">'+((n.vc>0||n.fc>0)?'<b>'+intf(n.vc)+'</b> <span class="sx-f">'+money0(n.fc)+'</span>':'—')+'</td>'
+    +roasCell(n.fv+n.fc,n.spend); }
 function treeRow(n,lvl,key,hasKids,medCpl){
   var caret=hasKids?'<span class="caret'+(expanded[_curFn][key]?' open':'')+'">▶</span>':'<span class="caret" style="opacity:.2">•</span>';
   var mark=''; if(hasKids){ var ca=countAccel(n,medCpl); if(ca>0 && actTag(n,medCpl).t!=='Acelerar') mark='<span class="accel-mark" title="tem '+ca+' item(ns) p/ acelerar dentro">▲ '+ca+' acelerar</span>'; }
@@ -374,19 +389,75 @@ function renderTree(cfg,fn,rng,isTudo){
   var order=skeys(camps);
   if(onlyTracked) order=order.filter(function(k){ return k!=='(sem rastreio)'; });
   if(!treeInit[fk]){ order.slice(0,3).forEach(function(cK){ expanded[fk]['c:'+cK]=true; }); treeInit[fk]=true; }
-  var head='<thead><tr>'+TREE_COLS.map(function(c){ var on=ss.key===c.k; return '<th class="sortable'+(on?' sorton':'')+'" data-col="'+c.k+'">'+c.l+(on?' <span class="sarr">'+(ss.rev?'▲':'▼')+'</span>':'')+'</th>'; }).join('')+'</tr></thead>';
+  var head='<thead><tr>'+TREE_COLS.map(function(c){ var on=ss.key===c.k; return '<th class="sortable'+(on?' sorton':'')+(c.s?' sx':'')+'" data-col="'+c.k+'">'+c.l+(on?' <span class="sarr">'+(ss.rev?'▲':'▼')+'</span>':'')+'</th>'; }).join('')+'</tr></thead>';
   var out=[];
   order.forEach(function(cK){ var c=camps[cK],cKey='c:'+cK,cHas=Object.keys(c.kids).length>0; out.push(treeRow(c,0,cKey,cHas,medCpl));
     if(expanded[fk][cKey]){ skeys(c.kids).forEach(function(sK){ var sN=c.kids[sK],sKey=cKey+'|s:'+sK,sHas=Object.keys(sN.kids).length>0; out.push(treeRow(sN,1,sKey,sHas,medCpl));
       if(expanded[fk][sKey]){ skeys(sN.kids).forEach(function(aK){ out.push(treeRow(sN.kids[aK],2,sKey+'|a:'+aK,false,medCpl)); }); } }); } });
-  if(!out.length) out.push('<tr><td colspan="10" class="empty">Sem dados no período.</td></tr>');
+  if(!out.length) out.push('<tr><td colspan="'+TREE_COLS.length+'" class="empty">Sem dados no período.</td></tr>');
   var tEl=el('ftree'); tEl.innerHTML=head+'<tbody>'+out.join('')+'</tbody>';
-  el('ftreeLegend').innerHTML='<span><span class="act act-acel">Acelerar</span> CPL ≤ 0,8× a mediana</span><span><span class="act act-rev">Revisar</span> CPL ≥ 1,35×</span><span><span class="act act-pause">Atenção</span> gastou sem lead</span><span style="color:var(--muted2)">mediana CPL do período: '+(medCpl?money(medCpl):'—')+' · clique num cabeçalho p/ ordenar</span>';
+  el('ftreeLegend').innerHTML='<span><span class="act act-acel">Acelerar</span> CPL ≤ 0,8× a mediana</span><span><span class="act act-rev">Revisar</span> CPL ≥ 1,35×</span><span><span class="act act-pause">Atenção</span> gastou sem lead</span><span style="color:var(--muted2)">mediana CPL do período: '+(medCpl?money(medCpl):'—')+' · clique num cabeçalho p/ ordenar</span>'
+    +'<span class="sx-leg"><b>Vendas</b> = ingressos cruzados (qtde + faturamento) · <b>Club</b> = ascensão cruzada · <b>ROAS</b> = faturamento ÷ gasto do item no período</span>';
   Array.prototype.forEach.call(tEl.querySelectorAll('th.sortable'),function(th){ th.addEventListener('click',function(){ var k=th.getAttribute('data-col'); if(ss.key===k)ss.rev=!ss.rev; else {ss.key=k;ss.rev=false;} renderTree(cfg,fn,rng,isTudo); }); });
   Array.prototype.forEach.call(tEl.querySelectorAll('tr.parent'),function(tr){ tr.addEventListener('click',function(){ var k=decodeURIComponent(tr.getAttribute('data-key')); expanded[fk][k]=!expanded[fk][k]; renderTree(cfg,fn,rng,isTudo); }); });
 }
 
 /* ---- insights ---- */
+/* ---- 🎯 VENDAS CRUZADAS: e-mail/telefone dos compradores (aba Vendas) x leads do funil ----
+   build.ps1 atribui cada venda ao último cadastro do comprador ANTES da compra (preferindo o rastreado)
+   e grava no grain do dia da compra: vd/fv = ingressos do produto · vc/fc = Real Club.
+   D.salesX = total de vendas do produto por dia (n/f), achadas na base (mn/mf), rastreadas até campanha (tn/tf),
+   e quem só virou lead depois de comprar (an) → barra de cobertura. */
+var xsLevel='ad';
+function aggBySales(rows,keyf){ var m={}; rows.forEach(function(r){ var k=keyf(r); if(k==null)return;
+  var n=m[k]||(m[k]={key:k,spend:0,leads:0,qual:0,vd:0,fv:0,vc:0,fc:0,r:r});
+  n.spend+=r.spend||0;n.leads+=r.leads||0;n.qual+=r.qual||0;n.vd+=r.vd||0;n.fv+=r.fv||0;n.vc+=r.vc||0;n.fc+=r.fc||0; });
+  return Object.keys(m).map(function(k){return m[k];}); }
+function xsCoverage(salesKey,rng,isTudo){ var keys=salesKey==='__all__'?FUNNEL_KEYS:[salesKey], t={n:0,f:0,mn:0,mf:0,tn:0,tf:0,an:0};
+  arr(D.salesX).forEach(function(r){ if(keys.indexOf(r.p)<0)return; if(!isTudo&&!inRange(r.d,rng))return; ['n','f','mn','mf','tn','tf','an'].forEach(function(k){ t[k]+=+r[k]||0; }); });
+  return t; }
+function renderXSales(cfg,fn,rng,isTudo){
+  var host=el('fxsales'); if(!host) return;
+  if(!arr(D.salesX).length){ host.innerHTML='<div class="empty" style="padding:14px">O cruzamento de vendas aparece no próximo refresh da dash.</div>'; return; }
+  var rows=fn._grain.filter(function(r){ return isTudo?true:inRange(r.date,rng); });
+  var spend=aggFunnel(fn,rng,isTudo).spend, t={vd:0,fv:0,vc:0,fc:0,vdU:0};
+  rows.forEach(function(r){ t.vd+=r.vd||0; t.fv+=r.fv||0; t.vc+=r.vc||0; t.fc+=r.fc||0; if(r.campaign==='(sem rastreio)') t.vdU+=r.vd||0; });
+  var cov=xsCoverage(cfg.salesKey,rng,isTudo), prodLbl=cfg.isTotal?'todos os produtos':esc(cfg.product);
+  var part=!(cfg.isAll||cfg.standalone);   // aba de mecanismo (Pop-up/Typeform) = parte do produto
+  var rz=dv(t.fv,spend), rzc=dv(t.fv+t.fc,spend);
+  var tiles='<div class="sales-tiles">'
+    +'<div class="stile big"><div class="st-l">Ingressos cruzados</div><div class="st-v">'+intf(t.vd)+'</div><div class="st-s">'+money0(t.fv)+' · '+(part?('deste mecanismo · '+prodLbl+' vendeu '+intf(cov.n)+' no período'):('de '+intf(cov.n)+' vendidos no período (aba Vendas)'))+'</div></div>'
+    +'<div class="stile big"><div class="st-l">ROAS dos ingressos cruzados</div><div class="st-v"><span class="roas-pill '+roasCls(rz)+'" style="font-size:23px;padding:2px 12px">'+(t.fv>0&&spend>0?roasf(rz):'—')+'</span></div><div class="st-s">faturamento cruzado ÷ investimento c/ imposto</div></div>'
+    +'<div class="stile"><div class="st-l">Club cruzado</div><div class="st-v" style="color:'+COL.gold2+'">'+money0(t.fc)+'</div><div class="st-s">'+intf(t.vc)+' venda'+(t.vc===1?'':'s')+' de ascensão de quem foi lead aqui</div></div>'
+    +'<div class="stile"><div class="st-l">ROAS c/ Club</div><div class="st-v"><span class="roas-pill '+roasCls(rzc)+'">'+((t.fv+t.fc)>0&&spend>0?roasf(rzc):'—')+'</span></div><div class="st-s">(ingressos + Club cruzados) ÷ investimento</div></div>'
+    +'</div>';
+  // cobertura: de onde vieram as vendas do produto no período
+  var segs=[{k:'tn',v:cov.tn,c:'xs-t',l:'rastreadas até o anúncio/campanha'},{k:'u',v:Math.max(0,cov.mn-cov.tn),c:'xs-u',l:'eram lead, mas sem campanha rastreada (UTM vazia ou campanha fora da query)'},
+            {k:'an',v:cov.an,c:'xs-a',l:'viraram lead só depois de comprar'},{k:'o',v:Math.max(0,cov.n-cov.mn-cov.an),c:'xs-o',l:'não estão na base de leads (aluno, indicação, orgânico…)'}];
+  var covHtml = cov.n>0 ? ('<div class="xs-cov"><div class="xs-cov-h">De onde vieram as <b>'+intf(cov.n)+'</b> vendas de ingresso '+(cfg.isTotal?'':'do '+prodLbl+' ')+'no período</div><div class="xs-bar">'
+      +segs.map(function(s){ var w=100*s.v/cov.n; return w>0?'<span class="'+s.c+'" style="width:'+w.toFixed(2)+'%" title="'+esc(s.l)+': '+s.v+'"></span>':''; }).join('')+'</div><div class="xs-leg">'
+      +segs.map(function(s){ return '<span><i class="'+s.c+'"></i><b>'+intf(s.v)+'</b> ('+nf1.format(100*s.v/cov.n)+'%) '+s.l+'</span>'; }).join('')+'</div></div>') : '';
+  // ranking (anúncio / conjunto / campanha)
+  var lv=xsLevel, keyf= lv==='ad' ? function(r){ return r.campaign==='(sem rastreio)'?null:r.campaign+'\u0001'+r.adset+'\u0001'+r.ad; }
+    : lv==='adset' ? function(r){ return r.campaign==='(sem rastreio)'?null:r.campaign+'\u0001'+r.adset; } : function(r){ return r.campaign==='(sem rastreio)'?null:r.campaign; };
+  var rk=aggBySales(rows,keyf).filter(function(n){ return n.vd>0||n.fc>0; }).sort(function(x,y){ return (y.vd-x.vd)||(y.fv-x.fv)||(y.fc-x.fc); });
+  var medal=['🥇','🥈','🥉'];
+  var trs=rk.slice(0,12).map(function(n,i){ var p=n.key.split('\u0001'), nm=prettyName(p[p.length-1]), path=p.slice(0,-1).map(prettyName).join(' › ');
+    var cpv=n.vd>0&&n.spend>0?dv(n.spend,n.vd):null;
+    return '<tr><td class="num xs-pos">'+(medal[i]||(i+1))+'</td><td><div class="xs-nm" title="'+esc(n.key.split('\u0001').join(' › '))+'">'+esc(nm)+'</div>'+(path?'<div class="xs-path">'+esc(path)+'</div>':'')+'</td>'
+      +'<td class="num">'+money0(n.spend)+'</td><td class="num">'+intf(n.leads)+'</td>'
+      +'<td class="num sx">'+(n.vd>0?'<b>'+intf(n.vd)+'</b> <span class="sx-f">'+money0(n.fv)+'</span>':'—')+'</td>'
+      +'<td class="num">'+(cpv!=null?money0(cpv):'—')+'</td>'+roasCell(n.fv,n.spend)
+      +'<td class="num sx">'+((n.vc>0||n.fc>0)?'<b>'+intf(n.vc)+'</b> <span class="sx-f">'+money0(n.fc)+'</span>':'—')+'</td>'+roasCell(n.fv+n.fc,n.spend)+'</tr>'; }).join('');
+  if(!trs) trs='<tr><td colspan="9" class="empty">Nenhuma venda cruzada com campanha rastreada neste período.</td></tr>';
+  var tog='<div class="xs-lv">'+[['ad','Anúncio'],['adset','Conjunto'],['campaign','Campanha']].map(function(o){ return '<button type="button" data-lv="'+o[0]+'" class="'+(lv===o[0]?'on':'')+'">'+o[1]+'</button>'; }).join('')+'</div>';
+  var foot='<div class="xs-note">'+(t.vdU>0?'+ <b>'+intf(t.vdU)+'</b> ingresso'+(t.vdU>1?'s':'')+' de leads sem campanha rastreada (UTM vazia ou campanha fora da query) não entram no ranking · ':'')
+    +'gasto e leads de cada linha = do período filtrado; a venda entra no dia da compra · a venda “oficial” por dia continua vindo da planilha do comercial.</div>';
+  host.innerHTML=tiles+covHtml
+    +'<div class="xs-rank-h"><span>🏆 Ranking por vendas</span>'+tog+'</div>'
+    +'<div class="table-scroll"><table class="tbl xs-tbl"><thead><tr><th></th><th>'+(lv==='ad'?'Anúncio':(lv==='adset'?'Conjunto':'Campanha'))+'</th><th>Invest.</th><th>Leads</th><th class="sx">Vendas</th><th>Custo/venda</th><th class="sx">ROAS</th><th class="sx">Club</th><th class="sx">ROAS c/ Club</th></tr></thead><tbody>'+trs+'</tbody></table></div>'+foot;
+  Array.prototype.forEach.call(host.querySelectorAll('.xs-lv button'),function(b){ b.addEventListener('click',function(){ xsLevel=b.getAttribute('data-lv'); renderXSales(cfg,fn,rng,isTudo); }); });
+}
 function aggBy(rows,keyf){ var m={}; rows.forEach(function(r){ var k=keyf(r); if(k==null)return; var n=m[k]||(m[k]={key:k,spend:0,leads:0,qual:0}); n.spend+=r.spend||0;n.leads+=r.leads||0;n.qual+=r.qual||0; }); return Object.keys(m).map(function(k){return m[k];}); }
 function insCard(kind,icon,tag,title,desc){ return '<div class="ins '+kind+'"><div class="ic">'+icon+'</div><div><div class="it">'+title+'</div><div class="id">'+desc+'</div><span class="tag">'+tag+'</span></div></div>'; }
 function renderInsights(cfg,fn,rng,isTudo){
@@ -405,6 +476,12 @@ function renderInsights(cfg,fn,rng,isTudo){
   var expensive=camps.filter(function(n){return n.leads>=10 && cplz(n)>=med*1.35;}).sort(function(x,y){return cplz(y)-cplz(x);});
   expensive.slice(0,2).forEach(function(n){ out.push(insCard('pause','⚠️','Revisar',esc(n.key.length>54?n.key.slice(0,54)+'…':n.key),
     'CPL <b>'+money(cplz(n))+'</b> ('+pct((cplz(n)/med-1)*100)+' acima da mediana) · '+intf(n.leads)+' leads · gasto '+money0(n.spend)+'. Reveja criativo/público.')); });
+  // vendas cruzadas (aba Vendas x leads): campanha que mais vendeu ingresso no período
+  var sellers=aggBySales(rows,function(r){return r.campaign==='(sem rastreio)'?null:r.campaign;}).filter(function(n){return n.vd>0;})
+    .sort(function(x,y){ return (y.vd-x.vd)||(y.fv-x.fv); });
+  sellers.slice(0,1).forEach(function(n){ var rz=dv(n.fv,n.spend);
+    out.push(insCard('acel','💰','Mais vende',esc(n.key.length>54?n.key.slice(0,54)+'…':n.key),
+      '<b>'+intf(n.vd)+'</b> ingresso'+(n.vd>1?'s':'')+' vendido'+(n.vd>1?'s':'')+' · '+money0(n.fv)+(n.spend>0?' · ROAS <b>'+roasf(rz)+'</b>':' · sem gasto no período')+(n.fc>0?' · + '+money0(n.fc)+' em Club':'')+' · gasto '+money0(n.spend)+'. Prioridade p/ escalar.')); });
   out.push(insCard('info','📊','Panorama do período',
     'CPL médio '+money(accCpl)+' · '+nf1.format(dv(a.qualified,a.leads)*100)+'% qualificados',
     '<b>'+intf(a.leads)+'</b> leads · <b>'+intf(a.qualified)+'</b> qualificados (CPL qualif. '+(a.qualified?money(dv(a.spend,a.qualified)):'—')+') · investimento '+money0(a.spend)+' c/ imposto.'));
@@ -666,7 +743,7 @@ function renderFunnelData(fk){
   renderKpi(cfg,fn,a,p); renderFunnelViz(cfg,a,p,{ing:sInfo.ing,prodLeads:prodLeads}); renderScore(cfg,fn,a);
   if(cfg.isAll||cfg.standalone){ renderSales(cfg,rng,isTudo); renderClub(cfg,rng,isTudo); renderFinal(cfg,rng,isTudo); }
   renderChartLeads(cfg,days); renderChartCpl(cfg,days); renderDist(cfg,fn);
-  renderInsights(cfg,fn,rng,isTudo); renderDaily(cfg,fn,rng); renderTree(cfg,fn,rng,isTudo);
+  renderInsights(cfg,fn,rng,isTudo); renderDaily(cfg,fn,rng); renderXSales(cfg,fn,rng,isTudo); renderTree(cfg,fn,rng,isTudo);
 }
 
 /* =================================================================

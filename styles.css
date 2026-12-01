@@ -270,3 +270,34 @@ th.sorton{color:var(--green)}
 .mini-legend{font-size:11px;color:var(--muted2);margin-top:8px}
 .deltacell{font-weight:700}
 .src-meta{color:#8fbef0} .src-plan{color:var(--green2)} .src-clint{color:var(--gold2)}
+
+/* ---- 🎯 vendas cruzadas (aba Vendas x leads) ---- */
+.sx-card{border-color:rgba(217,180,90,.3);border-top:3px solid var(--gold)}
+.sx-card .sales-tiles{grid-template-columns:repeat(4,1fr)}
+@media(max-width:900px){.sx-card .sales-tiles{grid-template-columns:repeat(2,1fr)}}
+th.sx{color:var(--gold2)!important}
+td.sx{background:rgba(217,180,90,.045)}
+.sx-f{color:var(--muted);font-size:10.5px;font-weight:600}
+.sx-leg{color:var(--gold2)}
+.tbl.tree{min-width:1240px}
+.xs-cov{margin:4px 0 14px}
+.xs-cov-h{font-size:12px;color:var(--muted);margin-bottom:7px}
+.xs-cov-h b{color:var(--ink)}
+.xs-bar{display:flex;height:12px;border-radius:7px;overflow:hidden;background:var(--bg2);gap:2px}
+.xs-bar span{display:block;height:100%}
+.xs-t{background:var(--green)} .xs-u{background:var(--gold)} .xs-a{background:#5f8fd0} .xs-o{background:#2f4c40}
+.xs-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:11px;color:var(--muted)}
+.xs-leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.xs-leg b{color:var(--ink)}
+.xs-rank-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:6px 0 8px;font-size:13px;font-weight:800}
+.xs-lv{display:inline-flex;border:1px solid var(--line2);border-radius:20px;overflow:hidden}
+.xs-lv button{background:transparent;border:0;color:var(--muted);font:inherit;font-size:11.5px;font-weight:700;padding:5px 12px;cursor:pointer}
+.xs-lv button.on{background:rgba(217,180,90,.18);color:var(--gold2)}
+.xs-lv button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.xs-tbl{min-width:860px}
+.xs-tbl td{vertical-align:middle}
+.xs-pos{width:34px;font-size:15px}
+.xs-nm{font-weight:700;max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xs-path{font-size:10.5px;color:var(--muted2);max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xs-note{font-size:11px;color:var(--muted2);margin-top:8px}
+.xs-note b{color:var(--muted)}

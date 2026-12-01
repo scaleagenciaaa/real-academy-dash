@@ -118,6 +118,14 @@ function TierOf($capRaw,$expRaw){
   return 'B' }
 function IsQualified($tier){ return ($QUALIFIED -contains $tier) }
 
+# ---- toques de lead por e-mail (p/ cruzar com a aba Vendas) -----------
+# email -> lista de {fn, d, ci, si, ai, trk}. Preenchido no PASS 3 do Load-Leads.
+$Touches=@{}
+# telefone BR -> 'tel:' + DDD + 8 ultimos digitos (ignora 55 e o 9o digito, que as planilhas ora tem ora nao)
+function PhoneKey($s){ $x=((Norm $s) -replace '\D',''); if($x.Length -ge 12 -and $x.StartsWith('55')){ $x=$x.Substring(2) }; $x=$x.TrimStart('0')
+  if($x.Length -lt 10 -or $x.Length -gt 11){ return '' }; return ('tel:'+$x.Substring(0,2)+$x.Substring($x.Length-8)) }
+function MailKey($s){ $s=((Norm $s).ToLower()) -replace '\s',''; if($s -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$'){ return '' }; return $s }
+
 # ---- name interning (compartilhado) ---------------------------------
 $Names = New-Object System.Collections.Generic.List[string]; $NameIx=@{}
 function Intern($v){ if($null -eq $v -or $v -eq ''){ $v='(sem rastreio)' }
@@ -136,7 +144,7 @@ function New-Funnel($key,$label,$product,$kind){
 }
 function _grainNode($fn,$d,$ci,$si,$ai){
   $k="$d|$ci|$si|$ai"
-  if(-not $fn.grain.ContainsKey($k)){ $fn.grain[$k]=[pscustomobject]@{ d=$d;c=$ci;s=$si;a=$ai; sp=0.0;spr=0.0;im=0;ck=0;lp=0;ld=0;ql=0 } }
+  if(-not $fn.grain.ContainsKey($k)){ $fn.grain[$k]=[pscustomobject]@{ d=$d;c=$ci;s=$si;a=$ai; sp=0.0;spr=0.0;im=0;ck=0;lp=0;ld=0;ql=0; vd=0;fv=0.0;vc=0;fc=0.0 } }
   return $fn.grain[$k]
 }
 function _dailyNode($fn,$d){
@@ -188,6 +196,7 @@ function Load-Leads($csvPath,$fn,$startName){
   $Ldisp=HdrLike $h '*disposto*'
   $Lmail=HdrLike $h '*e-mail*'; if($Lmail -lt 0){ $Lmail=HdrLike $h '*mail*' }
   $Lname=HdrLike $h '*nome*'
+  $Lfone=HdrLike $h '*whatsapp*'; if($Lfone -lt 0){ $Lfone=HdrLike $h '*telefone*' }; if($Lfone -lt 0){ $Lfone=HdrLike $h '*phone*' }
   $sent=Intern '(sem rastreio)'
   $started = ($startName -eq '')   # cutoff posicional: pula tudo ate achar o lead com esse nome (ex. juliana)
 
@@ -248,6 +257,9 @@ function Load-Leads($csvPath,$fn,$startName){
       $ci=Intern $cName; $si=Intern $sName; $ai=Intern $aName; $fn.attr++
     }
     $g=_grainNode $fn $d $ci $si $ai; $g.ld++; if(IsQualified $tier){ $g.ql++ }
+    $tch=[pscustomobject]@{ fn=$fn; d=$d; ci=$ci; si=$si; ai=$ai; trk=$isTrk }
+    $tkeys=@(); if($Lmail -ge 0 -and $Lmail -lt $r.Count){ $tkeys+=MailKey $r[$Lmail] }; if($Lfone -ge 0 -and $Lfone -lt $r.Count){ $tkeys+=PhoneKey $r[$Lfone] }
+    foreach($tk in $tkeys){ if($tk -eq ''){ continue }; if(-not $Touches.ContainsKey($tk)){ $Touches[$tk]=New-Object System.Collections.Generic.List[object] }; $Touches[$tk].Add($tch) }
     $fn.leads++; $fn.tiers[$tier]++; if($it.est){ $fn.leadsEst++ }
     if($d -ne ''){ $fn.leadsDated++; $o=_dailyNode $fn $d; $o.ld++; $o.$tier++
       if($isTrk){ $o.ldT++; if($tier -eq 'A'){$o.AT++}elseif($tier -eq 'B'){$o.BT++}else{$o.NT++} } }
@@ -263,9 +275,9 @@ function DistArr($h){ $a=New-Object System.Collections.ArrayList
 function Funnel-Payload($fn){
   $dd=@($fn.daily.Values | Where-Object { $_.date -match '^\d{4}-\d{2}-\d{2}$' } | Sort-Object date)
   $grA=New-Object System.Collections.ArrayList
-  foreach($g in $fn.grain.Values){ if($g.sp -eq 0 -and $g.ld -eq 0){ continue }
+  foreach($g in $fn.grain.Values){ if($g.sp -eq 0 -and $g.ld -eq 0 -and $g.vd -eq 0 -and $g.vc -eq 0 -and $g.fc -eq 0){ continue }
     [void]$grA.Add([pscustomobject]@{ d=$g.d; c=$g.c; s=$g.s; a=$g.a
-      sp=[Math]::Round($g.sp,2); spr=[Math]::Round($g.spr,2); im=[int]$g.im; ck=[int]$g.ck; lp=[int]$g.lp; ld=[int]$g.ld; ql=[int]$g.ql }) }
+      sp=[Math]::Round($g.sp,2); spr=[Math]::Round($g.spr,2); im=[int]$g.im; ck=[int]$g.ck; lp=[int]$g.lp; ld=[int]$g.ld; ql=[int]$g.ql; vd=[int]$g.vd; fv=[Math]::Round($g.fv,2); vc=[int]$g.vc; fc=[Math]::Round($g.fc,2) }) }
   function _s($arr,$p){ $x=($arr|Measure-Object $p -Sum).Sum; if($null -eq $x){return 0}; return $x }
   $qd=@($dd | Where-Object { $_.sp -gt 0 -or $_.im -gt 0 } | ForEach-Object { $_.date } | Sort-Object)
   $ld=@($dd | Where-Object { $_.ld -gt 0 } | ForEach-Object { $_.date } | Sort-Object)
@@ -344,6 +356,60 @@ function Load-Events($csvPath){
     if($cS -ge 0 -and $cS -lt $r.Count -and (Deacc $r[$cS]) -eq 'paid'){ $agg[$ek].n++ }
   }
   return @($agg.Values | Sort-Object f,d2)
+}
+
+# ---- VENDAS x LEADS (cruzamento por e-mail) --------------------------
+# Aba "Vendas" (Eduzz) do workbook de leads: cada linha = pagamento (paid).
+# Cada venda e atribuida ao ULTIMO toque do comprador como lead ANTES (ou no dia) da compra:
+#   ingresso "Real <Funil>"  -> so os funis daquele produto (Growth = type+popup, etc)
+#   "Real Club" (ascensao)   -> qualquer funil
+# Preferencia: ultimo toque RASTREADO (tem campanha); senao ultimo toque sem rastreio.
+# Lead que so entrou DEPOIS da compra nao recebe a venda (conta como "comprou antes").
+# Entra na arvore no dia da COMPRA (grain d|campanha|conjunto|anuncio): vd/fv = ingressos, vc/fc = Club.
+# Cortesia (valor 0) nao conta. Club: parcelas de recorrencia somam faturamento mas nao contam como nova venda.
+# Venda por dia "oficial" continua vindo da planilha do comercial (card Vendas & Faturamento).
+function SaleProd($p){ $e=Deacc $p
+  if($e -match '^\s*real\s+(growth|flow|build|arremate|experience)\b'){ return $Matches[1] }
+  if($e -like '*real club*'){ return 'club' }
+  return '' }
+function SaleDateBR($s){ $s=Norm $s; if($s -eq ''){ return '' }
+  try{ $o=[DateTimeOffset]::Parse($s,[Globalization.CultureInfo]::InvariantCulture); return $o.ToOffset([TimeSpan]::FromHours(-3)).ToString('yyyy-MM-dd') }catch{ return (LDate $s) } }
+function ValNum($s){ $s=(Norm $s) -replace '[^\d,\.\-]',''; if($s -eq ''){ return 0.0 }
+  if($s.Contains(',') -and -not $s.Contains('.')){ $s=$s -replace ',','.' } elseif($s.Contains(',') -and $s.Contains('.')){ $s=($s -replace '\.','') -replace ',','.' }
+  $v=0.0; if([double]::TryParse($s,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$v)){ return $v }; return 0.0 }
+function Attribute-Sales($csvPath,$prodFns){
+  $rows=Read-Csv $csvPath; $h=$rows[0]
+  $cP=HdrLike $h 'productname'; $cS=HdrLike $h 'invoicestatus'; $cC=HdrLike $h 'created_at'; $cE=HdrLike $h 'buyeremail'; $cV=HdrLike $h 'paymentvalue'; $cF=HdrLike $h 'buyercellphone'
+  if($cP -lt 0 -or $cE -lt 0 -or $cV -lt 0 -or $cC -lt 0){ Write-Host "  [vendas] colunas nao encontradas - pulando cruzamento"; return @() }
+  $allKeys=@(); foreach($k in $prodFns.Keys){ foreach($f in $prodFns[$k]){ if($allKeys -notcontains $f.key){ $allKeys+=$f.key } } }
+  $stat=@{}
+  for($i=1;$i -lt $rows.Count;$i++){ $r=$rows[$i]; if($r.Count -le [Math]::Max($cP,[Math]::Max($cE,$cV))){ continue }
+    if($cS -ge 0 -and $cS -lt $r.Count -and (Deacc $r[$cS]) -ne 'paid'){ continue }
+    $prod=SaleProd $r[$cP]; if($prod -eq ''){ continue }
+    $val=ValNum $r[$cV]; if($val -le 0){ continue }          # cortesia / convite
+    $d=SaleDateBR $r[$cC]; if($d -notmatch '^\d{4}-\d{2}-\d{2}$'){ continue }
+    $cnt=1; if($prod -eq 'club' -and (Deacc $r[$cP]) -like '*recorr*'){ $cnt=0 }   # parcela recorrente = mesmo cliente
+    $cand= if($prod -eq 'club'){ $allKeys } else { @($prodFns[$prod] | ForEach-Object { $_.key }) }
+    $bkeys=@((MailKey $r[$cE])); if($cF -ge 0 -and $cF -lt $r.Count){ $bkeys+=PhoneKey $r[$cF] }   # e-mail OU telefone (comprador pode usar outro e-mail)
+    $best=$null; $bestU=$null; $after=$false
+    foreach($bk in $bkeys){ if($bk -eq '' -or -not $Touches.ContainsKey($bk)){ continue }
+      foreach($tc in $Touches[$bk]){ if($cand -notcontains $tc.fn.key){ continue }
+        if($tc.d -ne '' -and $tc.d -gt $d){ $after=$true; continue }
+        if($tc.trk){ if($null -eq $best -or $tc.d -gt $best.d){ $best=$tc } }
+        else { if($null -eq $bestU -or $tc.d -gt $bestU.d){ $bestU=$tc } } } }
+    $pick= if($null -ne $best){ $best } else { $bestU }
+    $sk="$prod|$d"
+    if(-not $stat.ContainsKey($sk)){ $stat[$sk]=[pscustomobject]@{ p=$prod; d=$d; n=0; f=0.0; mn=0; mf=0.0; tn=0; tf=0.0; an=0 } }
+    $s=$stat[$sk]; $s.n+=$cnt; $s.f+=$val
+    if($null -ne $pick){
+      $s.mn+=$cnt; $s.mf+=$val; if($pick.trk){ $s.tn+=$cnt; $s.tf+=$val }
+      $g=_grainNode $pick.fn $d $pick.ci $pick.si $pick.ai
+      if($prod -eq 'club'){ $g.vc+=$cnt; $g.fc+=$val } else { $g.vd+=$cnt; $g.fv+=$val }
+    } elseif($after){ $s.an+=$cnt }
+  }
+  $out=New-Object System.Collections.ArrayList
+  foreach($v in ($stat.Values | Sort-Object p,d)){ [void]$out.Add([pscustomobject]@{ p=$v.p; d=$v.d; n=$v.n; f=[Math]::Round($v.f,2); mn=$v.mn; mf=[Math]::Round($v.mf,2); tn=$v.tn; tf=[Math]::Round($v.tf,2); an=$v.an }) }
+  return @($out)
 }
 
 # ---- ASCENSAO / Real Club (produto vendido dentro dos eventos) -------
@@ -490,6 +556,11 @@ Load-Leads $lBuild $build $BUILD_CUTOFF   # so conta da Juliana p/ baixo (acima 
 Load-Leads $lArr $arr                     # sem cutoff (ajustar se houver testes no topo)
 Load-Leads $lExp $exp
 
+Write-Host "Cruzando vendas (aba Vendas) x leads por e-mail..."
+$salesX = Attribute-Sales $lVendas @{ growth=@($gType,$gPop); flow=@($fType,$fPop); build=@($build); arremate=@($arr); experience=@($exp) }
+foreach($pp in @('growth','flow','build','arremate','experience','club')){ $xs=@($salesX | Where-Object { $_.p -eq $pp })
+  $n=($xs|Measure-Object n -Sum).Sum; $mn=($xs|Measure-Object mn -Sum).Sum; $tn=($xs|Measure-Object tn -Sum).Sum; $an=($xs|Measure-Object an -Sum).Sum
+  Write-Host ("  {0,-11} vendas={1,4}  achadas na base={2,4}  rastreadas ate campanha={3,4}  compraram antes de virar lead={4,4}" -f $pp,$n,$mn,$tn,$an) }
 # OVERRIDE pontual (pedido usuario): so 15/08/2026 e so no Build, mostrar gasto fixo R$502 (com imposto).
 # Ativa SOMENTE enquanto hoje for 15/08 -> a partir de 16/08 nao roda e ate o proprio 15/08 volta ao real.
 if($TODAY -eq '2026-08-15'){ Override-BuildSpend $build '2026-08-15' 502.0 }
@@ -548,6 +619,7 @@ $payload=[pscustomobject]@{
   }
   compare=[pscustomobject]@{ growth=@($cmpGrowth); flow=@($cmpFlow); build=@($cmpBuild); arremate=@($cmpArr); experience=@($cmpExp) }
   club=@($club)
+  salesX=@($salesX)
   events=@($events)
   cuts=[pscustomobject]@{ growth=(Load-Cuts $cGrowth); flow=(Load-Cuts $cFlow); build=(Load-Cuts $cBuild); arremate=(Load-Cuts $cArr); experience=(Load-Cuts $cExp) }
 }
