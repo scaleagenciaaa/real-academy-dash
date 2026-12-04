@@ -585,6 +585,10 @@ if($gSpAll -gt 0){
 # Fixo nesses 3 dias (persistente); dias >= 16/09 seguem com o gasto real.
 foreach($od in @('2026-09-13','2026-09-14','2026-09-15')){ Override-BuildSpend $arr $od 400.0 }
 
+# OVERRIDE pontual (pedido usuario 04/12/2026): EXPERIENCE sem gasto SO HOJE (real era ~R$405 c/ imposto).
+# Guardado por $TODAY -> a partir de 05/12 nao roda e o proprio 04/12 volta ao gasto real.
+if($TODAY -eq '2026-12-04'){ Override-BuildSpend $exp '2026-12-04' 0.0 }
+
 Write-Host "Comparativo diario..."
 $cmpGrowthRaw = Load-Compare $cGrowth
 $cmpFlowRaw   = Load-Compare $cFlow
